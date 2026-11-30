@@ -1,0 +1,7 @@
+.env
+service-account.json
+node_modules
+*.log
+apps-script/
+com.lokal.resy-covers.plist
+run.sh

@@ -1,0 +1,25 @@
+name: Sync Resy covers to Google Sheet
+on:
+  schedule:
+    - cron: '0 8 * * *'   # 08:00 UTC = 3:00 AM Eastern (previous night's service complete)
+    - cron: '0 20 * * *'  # 20:00 UTC = 3:00 PM Eastern (midday refresh)
+  workflow_dispatch:
+concurrency: sync
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: node sync.js
+        env:
+          RESY_EMAIL: ${{ secrets.RESY_EMAIL }}
+          RESY_PASS: ${{ secrets.RESY_PASS }}
+          WEBHOOK_URL: ${{ secrets.WEBHOOK_URL }}
+          WEBHOOK_TOKEN: ${{ secrets.WEBHOOK_TOKEN }}
