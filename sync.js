@@ -4,6 +4,7 @@
 //   node sync.js                 current + previous month (scheduled runs)
 //   node sync.js --months 6      current + 5 previous months
 //   node sync.js --backfill      every month the report offers (stops after a run of empty months)
+//   node sync.js --reset-history  clear Covers History and leave one fresh snapshot
 //   node sync.js --dry           scrape and print counts, do not post
 //
 // Config via .env / env: RESY_EMAIL, RESY_PASS, WEBHOOK_URL, WEBHOOK_TOKEN
@@ -24,7 +25,7 @@ const num = s => { const n = Number(String(s).replace(/[,+\s]/g, '')); return Nu
 function args() {
   const a = process.argv.slice(2);
   const i = a.indexOf('--months');
-  return { dry: a.includes('--dry'), backfill: a.includes('--backfill'), months: i >= 0 ? Number(a[i + 1]) : 2 };
+  return { resetHistory: a.includes('--reset-history'), dry: a.includes('--dry'), backfill: a.includes('--backfill'), months: i >= 0 ? Number(a[i + 1]) : 2 };
 }
 
 async function readTables(p) {
@@ -147,6 +148,7 @@ function snapshotRows(tables) {
 
 async function post(all, opts) {
   const snap = snapshotRows(all.snapshot);
+  if (opts.resetHistory) { all = { daily: [], monthly: [], avg: [] }; } // only rewrite Covers History
   const tabs = [
     { name: 'Daily Covers', header: DAILY_HEADER, rows: all.daily },
     // A full backfill rewrites the two summary tabs from scratch (header row included); normal runs upsert by Key.
@@ -157,7 +159,7 @@ async function post(all, opts) {
       ? { name: 'Avg By Service', mode: 'replace', rows: [AVG_HEADER, ...all.avg] }
       : { name: 'Avg By Service', header: AVG_HEADER, rows: all.avg },
     { name: 'Covers Latest', mode: 'replace', rows: snap },
-    { name: 'Covers History', mode: 'append', rows: snap },
+    { name: 'Covers History', mode: opts.resetHistory ? 'replace' : 'append', rows: snap },
   ].filter(t => t.rows.length);
   const res = await fetch(process.env.WEBHOOK_URL, {
     method: 'POST', redirect: 'follow',
