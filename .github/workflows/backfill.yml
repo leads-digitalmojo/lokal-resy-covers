@@ -1,0 +1,24 @@
+name: Monthly full backfill of Resy covers
+on:
+  schedule:
+    - cron: '0 10 1 * *'   # 10:00 UTC on the 1st = 6:00 AM Eastern, after the prior month has closed
+  workflow_dispatch:
+concurrency: sync          # same group as the daily sync so the two never overlap
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: node sync.js --backfill
+        env:
+          RESY_EMAIL: ${{ secrets.RESY_EMAIL }}
+          RESY_PASS: ${{ secrets.RESY_PASS }}
+          WEBHOOK_URL: ${{ secrets.WEBHOOK_URL }}
+          WEBHOOK_TOKEN: ${{ secrets.WEBHOOK_TOKEN }}
