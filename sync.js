@@ -107,6 +107,10 @@ async function scrape(opts) {
         const t = [...document.querySelectorAll('table')].find(t => /Days Of Service/.test(t.innerText));
         return t && t.innerText.includes(f);
       }, full, { timeout: 15000 }).catch(() => { ok = false; });
+      if (!ok) { // slow load: give it one more chance before treating the month as empty
+        await p.waitForTimeout(5000);
+        ok = await p.evaluate(f => { const t = [...document.querySelectorAll('table')].find(t => /Days Of Service/.test(t.innerText)); return !!t && t.innerText.includes(f); }, full);
+      }
       if (ok) await p.waitForTimeout(2500);
       const tables = ok ? await readTables(p) : [];
       if (ok && label === current) all.snapshot = tables;
@@ -120,7 +124,7 @@ async function scrape(opts) {
       const mtot = parsed.monthly[0] ? Number(parsed.monthly[0][3]) : NaN;
       if (has && dsum !== mtot) console.error(`  note: ${label} daily rows sum to ${dsum} but Resy monthly total is ${mtot}`);
       if (has) { seenData = true; empties = 0; } else { empties++; }
-      parsed.monthly.forEach(r => { r[0] = mm; });
+      parsed.monthly.forEach(r => { r[0] = `${mm}|Total`; });
       parsed.avg.forEach(r => { r[0] = `${mm}|${r[2]}`; r[1] = mm; });
       all.daily.push(...parsed.daily); all.monthly.push(...parsed.monthly); all.avg.push(...parsed.avg);
       if (opts.backfill && seenData && empties >= 1) break; // first empty month after data = start of history
@@ -141,12 +145,17 @@ function snapshotRows(tables) {
   return rows;
 }
 
-async function post(all) {
+async function post(all, opts) {
   const snap = snapshotRows(all.snapshot);
   const tabs = [
     { name: 'Daily Covers', header: DAILY_HEADER, rows: all.daily },
-    { name: 'Monthly Summary', header: MONTHLY_HEADER, rows: all.monthly },
-    { name: 'Avg By Service', header: AVG_HEADER, rows: all.avg },
+    // A full backfill rewrites the two summary tabs from scratch (header row included); normal runs upsert by Key.
+    opts.backfill
+      ? { name: 'Monthly Summary', mode: 'replace', rows: [MONTHLY_HEADER, ...all.monthly] }
+      : { name: 'Monthly Summary', header: MONTHLY_HEADER, rows: all.monthly },
+    opts.backfill
+      ? { name: 'Avg By Service', mode: 'replace', rows: [AVG_HEADER, ...all.avg] }
+      : { name: 'Avg By Service', header: AVG_HEADER, rows: all.avg },
     { name: 'Covers Latest', mode: 'replace', rows: snap },
     { name: 'Covers History', mode: 'append', rows: snap },
   ].filter(t => t.rows.length);
@@ -171,5 +180,5 @@ async function scrapeWithRetry(opts) {
   const all = await scrapeWithRetry(opts);
   console.log(`scraped daily=${all.daily.length} monthly=${all.monthly.length} avg=${all.avg.length}`);
   if (opts.dry) { console.log(all.daily[0], all.monthly[0], all.avg[0]); return; }
-  await post(all);
+  await post(all, opts);
 })().catch(e => { console.error(new Date().toISOString(), 'FAILED:', e.message); process.exit(1); });
